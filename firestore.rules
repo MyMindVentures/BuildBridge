@@ -1,0 +1,164 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: projects
+    // Document ID: {projectId}
+    // Fields:
+    //   - name: string (required, 1-100 chars)
+    //   - tagline: string (optional, 0-200 chars)
+    //   - description: string (optional, 0-1000 chars)
+    //   - ownerId: string (required, immutable)
+    //   - createdAt: timestamp (required, immutable)
+    //
+    // Subcollection: features
+    // Document ID: {featureId}
+    // Fields:
+    //   - projectId: string (required, immutable)
+    //   - title: string (required, 1-100 chars)
+    //   - description: string (required, 1-1000 chars)
+    //   - codingPrompt: string (required)
+    //   - uiPrompt: string (required)
+    //   - status: string (required, enum: ['suggested', 'todo', 'in-progress', 'done'])
+    //   - createdAt: timestamp (required, immutable)
+    //   - approvedAt: timestamp (optional)
+    //
+    // Subcollection: agentConfigs
+    // Document ID: {configId}
+    // Fields:
+    //   - projectId: string (required, immutable)
+    //   - agentType: string (required, immutable)
+    //   - name: string (required)
+    //   - enabled: bool (required)
+    //   - systemPrompt: string (required, 0-2000 chars)
+    //   - model: string (required)
+    //   - temperature: number (required, 0-2)
+    //   - maxTokens: number (required, 512-8192)
+    //   - topP: number (required, 0-1)
+    //
+    // Subcollection: documentation
+    // Document ID: {docId}
+    // Fields:
+    //   - projectId: string (required, immutable)
+    //   - type: string (required, enum: ['nocoder', 'dev'])
+    //   - content: string (required)
+    //   - lastSync: timestamp (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isProjectOwner(projectId) {
+      return isAuthenticated() && 
+        (exists(/databases/$(database)/documents/projects/$(projectId)) ? 
+          get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid :
+          getAfter(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid);
+    }
+
+    function hasOnlyAllowedFields(data, allowedFields) {
+      return data.keys().hasOnly(allowedFields);
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['name', 'ownerId', 'createdAt']) &&
+             hasOnlyAllowedFields(data, ['id', 'name', 'tagline', 'description', 'ownerId', 'createdAt']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.tagline is string && data.tagline.size() <= 200 &&
+             data.description is string && data.description.size() <= 1000 &&
+             data.ownerId == request.auth.uid &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidFeature(data) {
+      return data.keys().hasAll(['projectId', 'title', 'description', 'codingPrompt', 'uiPrompt', 'status', 'createdAt']) &&
+             hasOnlyAllowedFields(data, ['id', 'projectId', 'title', 'description', 'codingPrompt', 'uiPrompt', 'status', 'createdAt', 'approvedAt']) &&
+             data.projectId is string &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 100 &&
+             data.description is string && data.description.size() <= 1000 &&
+             data.status in ['suggested', 'todo', 'in-progress', 'done'] &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidAgentConfig(data) {
+      return data.keys().hasAll(['projectId', 'agentType', 'name', 'enabled', 'systemPrompt', 'model', 'temperature', 'maxTokens', 'topP']) &&
+             hasOnlyAllowedFields(data, ['id', 'projectId', 'agentType', 'name', 'enabled', 'systemPrompt', 'model', 'temperature', 'maxTokens', 'topP']) &&
+             data.projectId is string &&
+             data.agentType is string &&
+             data.systemPrompt is string && data.systemPrompt.size() <= 2000 &&
+             data.temperature is number && data.temperature >= 0 && data.temperature <= 2 &&
+             data.maxTokens is number && data.maxTokens >= 64 && data.maxTokens <= 8192 &&
+             data.topP is number && data.topP >= 0 && data.topP <= 1;
+    }
+
+    function isValidDocumentation(data) {
+      return data.keys().hasAll(['projectId', 'type', 'content', 'lastSync']) &&
+             hasOnlyAllowedFields(data, ['id', 'projectId', 'type', 'content', 'lastSync']) &&
+             data.projectId is string &&
+             data.type in ['nocoder', 'dev'] &&
+             data.content is string &&
+             data.lastSync is timestamp;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /projects/{projectId} {
+      allow read: if isOwner(resource.data.ownerId);
+      allow create: if isAuthenticated() && isValidProject(request.resource.data);
+      allow update: if isOwner(resource.data.ownerId) && isValidProject(request.resource.data) &&
+                      request.resource.data.ownerId == resource.data.ownerId &&
+                      request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner(resource.data.ownerId);
+
+      match /features/{featureId} {
+        allow read: if isProjectOwner(projectId);
+        allow create: if isProjectOwner(projectId) && isValidFeature(request.resource.data);
+        allow update: if isProjectOwner(projectId) && isValidFeature(request.resource.data) &&
+                        request.resource.data.projectId == resource.data.projectId &&
+                        request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isProjectOwner(projectId);
+      }
+
+      match /agentConfigs/{configId} {
+        allow read: if isProjectOwner(projectId);
+        allow create: if isProjectOwner(projectId) && isValidAgentConfig(request.resource.data);
+        allow update: if isProjectOwner(projectId) && isValidAgentConfig(request.resource.data) &&
+                        request.resource.data.projectId == resource.data.projectId &&
+                        request.resource.data.agentType == resource.data.agentType;
+        allow delete: if isProjectOwner(projectId);
+      }
+
+      match /documentation/{docId} {
+        allow read: if isProjectOwner(projectId);
+        allow create: if isProjectOwner(projectId) && isValidDocumentation(request.resource.data);
+        allow update: if isProjectOwner(projectId) && isValidDocumentation(request.resource.data) &&
+                        request.resource.data.projectId == resource.data.projectId &&
+                        request.resource.data.type == resource.data.type;
+        allow delete: if isProjectOwner(projectId);
+      }
+    }
+
+    match /test/connection {
+      allow read: if isAuthenticated();
+    }
+    
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

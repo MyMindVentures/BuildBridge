@@ -1,0 +1,80 @@
+{
+  "entities": {
+    "Project": {
+      "title": "Project",
+      "description": "A project containing features and documentation.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "The name of the project." },
+        "tagline": { "type": "string", "description": "A short tagline for the project." },
+        "description": { "type": "string", "description": "A longer description of the project." },
+        "ownerId": { "type": "string", "description": "The UID of the user who owns the project." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the project was created." }
+      },
+      "required": ["name", "ownerId", "createdAt"]
+    },
+    "Feature": {
+      "title": "Feature",
+      "description": "A specific feature or requirement within a project.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "description": "The ID of the parent project." },
+        "title": { "type": "string", "description": "The name of the feature." },
+        "description": { "type": "string", "description": "A short description of the feature." },
+        "codingPrompt": { "type": "string", "description": "The generated prompt for developers." },
+        "uiPrompt": { "type": "string", "description": "The generated prompt for UI designers." },
+        "status": { "type": "string", "enum": ["suggested", "todo", "in-progress", "done"], "description": "The current status of the feature." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the feature was generated." },
+        "approvedAt": { "type": "string", "format": "date-time", "description": "When the feature was approved." }
+      },
+      "required": ["projectId", "title", "status", "createdAt"]
+    },
+    "AgentConfig": {
+      "title": "Agent Configuration",
+      "description": "Configuration for a specific AI agent within a project.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "description": "The ID of the parent project." },
+        "agentType": { "type": "string", "description": "The type/identifier of the agent (e.g., 'name-agent')." },
+        "name": { "type": "string", "description": "The display name of the agent." },
+        "enabled": { "type": "boolean", "description": "Whether the agent is active." },
+        "systemPrompt": { "type": "string", "description": "The system instructions for the agent." },
+        "model": { "type": "string", "description": "The model to use (e.g., 'gemini-3-flash-preview')." },
+        "temperature": { "type": "number", "description": "Sampling temperature." },
+        "maxTokens": { "type": "number", "description": "Maximum tokens to generate." },
+        "topP": { "type": "number", "description": "Top-P sampling parameter." }
+      },
+      "required": ["projectId", "agentType", "enabled", "systemPrompt", "model"]
+    },
+    "Documentation": {
+      "title": "Documentation",
+      "description": "Generated documentation for a project.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "description": "The ID of the parent project." },
+        "type": { "type": "string", "enum": ["nocoder", "dev"], "description": "The type of documentation." },
+        "content": { "type": "string", "description": "The markdown content of the documentation." },
+        "lastSync": { "type": "string", "format": "date-time", "description": "When the documentation was last updated." }
+      },
+      "required": ["projectId", "type", "content", "lastSync"]
+    }
+  },
+  "firestore": {
+    "/projects/{projectId}": {
+      "schema": "Project",
+      "description": "Collection of projects."
+    },
+    "/projects/{projectId}/features/{featureId}": {
+      "schema": "Feature",
+      "description": "Features belonging to a project."
+    },
+    "/projects/{projectId}/agentConfigs/{configId}": {
+      "schema": "AgentConfig",
+      "description": "Agent configurations for a project."
+    },
+    "/projects/{projectId}/documentation/{docId}": {
+      "schema": "Documentation",
+      "description": "Documentation for a project."
+    }
+  }
+}
